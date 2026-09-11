@@ -21,10 +21,14 @@ func NewGoqueryParser() *GoqueryParser {
 
 // this function will silently drop and skip extensions like .pdf , .zip so on and so forht
 
-func (p *GoqueryParser) ExcludeExtension(exts ...string) {
+func (p *GoqueryParser) ExcludeExtension(exts ...string) bool {
 	for _, extension := range exts {
 		p.excludeExtension[extension] = true
+		if p.excludeExtension[extension] == false {
+			fmt.Println("Error could not exclude the extension properly")
+		}
 	}
+	return true
 }
 
 // parse reads html from the reader , resolve all links based on the baseurl
