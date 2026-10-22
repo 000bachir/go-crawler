@@ -44,7 +44,7 @@ func NewHTTPFetcher() *HTTPFetcher {
 	}
 }
 
-func (f *HTTPFetcher) Fetch(ctx context.Context, url string) (*html.Node, error) {
+func (f *HTTPFetcher) Fetch(ctx context.Context, url string) (io.ReadCloser, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("building request %w", err)
@@ -63,11 +63,9 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, url string) (*html.Node, error)
 		response.Body.Close()
 		return nil, fmt.Errorf("unexpected format returned got : %q", content)
 	}
-	defer func() {
-		if err := response.Body.Close(); err != nil {
-			log.Printf("warning : error closing the  request %v", err)
-		}
-	}()
+	if err := response.Body.Close(); err != nil {
+		log.Printf("warning : error closing the  request %v", err)
+	}
 
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, fmt.Errorf("unexpected status code %d", response.StatusCode)
@@ -76,23 +74,33 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, url string) (*html.Node, error)
 
 	limit := io.LimitReader(response.Body, int64(MaxBodyBytes))
 
-	doc, err := html.Parse(limit)
-	if err != nil {
-		return nil, fmt.Errorf("parsing the html %w", err)
-	}
+	// doc, err := html.Parse(limit)
+	// if err != nil {
+	// 	return nil, fmt.Errorf("parsing the html %w", err)
+	// }
 
-	return doc, nil
+	return struct {
+			io.Reader
+			io.Closer
+		}{
+			Reader: limit,
+			Closer: response.Body,
+		},
+		nil
 }
 
-func (f *HTTPFetcher) FetchWithRetry(ctx context.Context, url string, maxRetry int) (*html.Node, error) {
+func (f *HTTPFetcher) FetchWithRetry(ctx context.Context, url string, maxRetry int) (io.ReadCloser, error) {
 	var err error
 	for i := range maxRetry {
-		var doc *html.Node
+		var doc io.ReadCloser
 		doc, err = f.Fetch(ctx, url)
 		if err == nil {
 			return doc, nil
 		}
 
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		wait := time.Duration(1<<i) * time.Second
 		select {
 		case <-ctx.Done():
