@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -14,7 +13,8 @@ import (
 )
 
 type Attributes struct {
-	Key, Value string
+	Key   string
+	Value string
 }
 
 type NodeInfo struct {
@@ -26,6 +26,7 @@ type NodeInfo struct {
 	Text       string
 }
 
+// struct that fetcher over the http
 type HTTPFetcher struct {
 	client *http.Client
 }
@@ -56,6 +57,10 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, url string) (io.ReadCloser, err
 	if err != nil {
 		return nil, fmt.Errorf("error making the request %w", err)
 	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return nil, fmt.Errorf("unexpected status code %d", response.StatusCode)
+	}
+
 	// checking the type of the content
 	content := response.Header.Get("Content-Type")
 
@@ -63,32 +68,17 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, url string) (io.ReadCloser, err
 		response.Body.Close()
 		return nil, fmt.Errorf("unexpected format returned got : %q", content)
 	}
-	if err := response.Body.Close(); err != nil {
-		log.Printf("warning : error closing the  request %v", err)
-	}
 
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("unexpected status code %d", response.StatusCode)
-	}
-	const MaxBodyBytes int = 5 * 1024 * 1024
-
-	limit := io.LimitReader(response.Body, int64(MaxBodyBytes))
-
-	// doc, err := html.Parse(limit)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("parsing the html %w", err)
-	// }
-
+	const MaxBodyBytes int64 = 5 * 1024 * 1024
 	return struct {
 			io.Reader
 			io.Closer
 		}{
-			Reader: limit,
+			Reader: io.LimitReader(response.Body, MaxBodyBytes),
 			Closer: response.Body,
 		},
 		nil
 }
-
 func (f *HTTPFetcher) FetchWithRetry(ctx context.Context, url string, maxRetry int) (io.ReadCloser, error) {
 	var err error
 	for i := range maxRetry {
